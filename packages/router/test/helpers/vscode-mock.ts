@@ -68,6 +68,8 @@ export function clearMockConfig(): void {
 }
 
 export const env = {
+  uriScheme: 'vscode',
+  openExternal: vi.fn().mockResolvedValue(true),
   clipboard: {
     writeText: vi.fn().mockResolvedValue(undefined),
     readText: vi.fn().mockResolvedValue(''),

@@ -257,11 +257,16 @@ If you have any issues you should:
 Clicking a system notification brings its originating VS Code window to the foreground,
 including an SSH window when other VS Code windows are open. This uses VS Code's
 window-specific focus command and requires VS Code 1.128 or newer on the local machine.
-The SSH Router and notification payload do not need changes.
+Existing notification requests retain their behavior. The optional
+[Codex hook example](examples/codex/README.md) also carries a conversation destination
+and distinguishes VS Code from the Work desktop app.
 
 macOS notifications retain the bundled terminal-notifier identity. Enable notifications
-for that app in System Settings. Each notification remains available for clicking for
-60 seconds; dismissing it or letting it expire does not change focus.
+for that app in System Settings. Both the notification body and Notification Center's
+Show action open the destination. Notifications have no automatic expiry; opening or
+dismissing one consumes that notification. Dismissing it does not change focus.
+The helper stays running while its notification is present and exits when it is
+opened, dismissed, or removed from Notification Center.
 
 ## Configuration
 

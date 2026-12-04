@@ -64,6 +64,9 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      - name: Test optional Codex notification hooks
+        if: runner.os != 'Windows'
+        run: python3 -m unittest discover -s examples/codex -p 'test_*.py'
 
   package:
     name: Package VSIX

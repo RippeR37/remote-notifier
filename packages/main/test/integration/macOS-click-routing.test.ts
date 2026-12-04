@@ -52,32 +52,35 @@ describe('macOS clicks across originating window contexts', () => {
     return { presenter: new SystemPresenter(), focus };
   }
 
-  it('routes older and newer clicks to their own windows through the real helper callback', async () => {
-    const windowA = await createWindow();
-    const windowB = await createWindow();
-    await windowA.presenter.present({ message: 'SSH window A' });
-    await windowB.presenter.present({ message: 'SSH window B' });
-    expect(pending).toHaveLength(2);
-    expect(windowA.focus).not.toHaveBeenCalled();
-    expect(windowB.focus).not.toHaveBeenCalled();
+  it.each(['contentsClicked', 'actionClicked'])(
+    'routes older and newer %s events to their own windows through the real helper callback',
+    async (activationType) => {
+      const windowA = await createWindow();
+      const windowB = await createWindow();
+      await windowA.presenter.present({ message: 'SSH window A' });
+      await windowB.presenter.present({ message: 'SSH window B' });
+      expect(pending).toHaveLength(2);
+      expect(windowA.focus).not.toHaveBeenCalled();
+      expect(windowB.focus).not.toHaveBeenCalled();
 
-    // Click A after B was sent. A shared emitter would discard A's older event.
-    pending[0].callback(null, JSON.stringify({ activationType: 'contentsClicked' }), '');
-    expect(windowA.focus).toHaveBeenCalledExactlyOnceWith('workbench.action.focusWindow');
-    expect(windowB.focus).not.toHaveBeenCalled();
+      // Click A after B was sent. A shared emitter would discard A's older event.
+      pending[0].callback(null, JSON.stringify({ activationType }), '');
+      expect(windowA.focus).toHaveBeenCalledExactlyOnceWith('workbench.action.focusWindow');
+      expect(windowB.focus).not.toHaveBeenCalled();
 
-    pending[1].callback(null, JSON.stringify({ activationType: 'contentsClicked' }), '');
-    expect(windowB.focus).toHaveBeenCalledExactlyOnceWith('workbench.action.focusWindow');
-    expect(windowA.focus).toHaveBeenCalledTimes(1);
+      pending[1].callback(null, JSON.stringify({ activationType }), '');
+      expect(windowB.focus).toHaveBeenCalledExactlyOnceWith('workbench.action.focusWindow');
+      expect(windowA.focus).toHaveBeenCalledTimes(1);
 
-    const groups = pending.map(({ args }) => {
-      expect(args).not.toContain('-sender');
-      expect(args).not.toContain('-activate');
-      expect(args[args.indexOf('-timeout') + 1]).toBe('"60"');
-      return args[args.indexOf('-group') + 1];
-    });
-    expect(groups[0]).not.toBe(groups[1]);
-  });
+      const groups = pending.map(({ args }) => {
+        expect(args).not.toContain('-sender');
+        expect(args).not.toContain('-activate');
+        expect(args[args.indexOf('-timeout') + 1]).toBe('"0"');
+        return args[args.indexOf('-group') + 1];
+      });
+      expect(groups[0]).not.toBe(groups[1]);
+    },
+  );
 
   it.each(['closed', 'timeout'])(
     'does not focus either window on a real %s response',

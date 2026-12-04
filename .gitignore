@@ -3,6 +3,8 @@ dist/
 *.vsix
 .vscode-test/
 coverage/
+__pycache__/
+*.py[cod]
 *.js.map
 .claude/
 packages/*/icon.png

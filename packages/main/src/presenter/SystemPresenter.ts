@@ -15,7 +15,9 @@ const ICONS: Record<string, string> = {
 };
 
 const BUNDLED_SOUND = path.join(__dirname, 'notification.wav');
-const MACOS_CLICK_TIMEOUT_SECONDS = 60;
+// terminal-notifier 1.7.2 waits without expiry for -timeout 0. Keep the value
+// as a CLI string: node-notifier 10.0.1 mapToMac replaces numeric 0 with 10.
+const MACOS_CLICK_TIMEOUT = '0';
 
 export class SystemPresenter implements NotificationPresenter {
   private readonly soundPlayer: SoundPlayer;
@@ -56,7 +58,7 @@ export class SystemPresenter implements NotificationPresenter {
                 // alive to report clicks without delaying present(). Do not set sender:
                 // terminal-notifier must retain its own identity to receive click events.
                 group: `remote-notifier-${randomUUID()}`,
-                timeout: MACOS_CLICK_TIMEOUT_SECONDS,
+                timeout: MACOS_CLICK_TIMEOUT,
               }
             : {}),
         } as notifier.Notification,
@@ -67,8 +69,13 @@ export class SystemPresenter implements NotificationPresenter {
           }
           // Use the per-notification callback. node-notifier's shared click event
           // only forwards the most recent notification and can lose older clicks.
-          if (process.platform === 'darwin' && metadata?.activationType === 'contentsClicked') {
-            void this.focusOriginatingWindow();
+          // The default Notification Center Show button is actionClicked.
+          // This presenter adds no custom actions or reply controls.
+          if (
+            process.platform === 'darwin' &&
+            ['contentsClicked', 'actionClicked'].includes(metadata?.activationType ?? '')
+          ) {
+            void this.openNotificationTarget(payload);
           }
         },
       );
@@ -80,11 +87,43 @@ export class SystemPresenter implements NotificationPresenter {
     return undefined;
   }
 
-  private async focusOriginatingWindow(): Promise<void> {
+  private async openNotificationTarget(payload: NotificationPayload): Promise<void> {
     try {
+      const target = payload.codex;
+      if (target !== undefined) {
+        // Validate at the UI boundary too: the installed Router accepts extra JSON
+        // fields. Never allow a notification to open an arbitrary URI or command.
+        if (
+          !target ||
+          !['work', 'vscode'].includes(target.app) ||
+          typeof target.thread_id !== 'string' ||
+          !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(target.thread_id) ||
+          (target.host_id !== undefined &&
+            (typeof target.host_id !== 'string' || !/^[a-z0-9:._-]{1,180}$/i.test(target.host_id)))
+        ) {
+          this.log?.appendLine('[SystemPresenter] Ignored invalid Codex click target.');
+          return;
+        }
+        if (target.app === 'work') {
+          const query = target.host_id ? `?hostId=${encodeURIComponent(target.host_id)}` : '';
+          const opened = await vscode.env.openExternal(
+            vscode.Uri.parse(`codex://threads/${target.thread_id}${query}`),
+          );
+          this.log?.appendLine(`[SystemPresenter] Work conversation click: opened=${opened}`);
+          return;
+        }
+      }
       // This command runs in the same UI extension host that received the Router's
       // notification, so it focuses that window rather than the last active window.
       await vscode.commands.executeCommand('workbench.action.focusWindow');
+      if (target) {
+        // vscode.open dispatches the application URI through this window's URL
+        // service. Opening it through the OS could select another SSH window.
+        await vscode.commands.executeCommand(
+          'vscode.open',
+          vscode.Uri.parse(`${vscode.env.uriScheme}://openai.chatgpt/local/${target.thread_id}`),
+        );
+      }
       this.log?.appendLine('[SystemPresenter] Notification clicked; focused originating window.');
     } catch (err) {
       this.log?.appendLine(`[SystemPresenter] Could not focus originating window: ${err}`);
