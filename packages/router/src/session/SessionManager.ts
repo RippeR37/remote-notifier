@@ -22,6 +22,7 @@ export class SessionManager implements vscode.Disposable {
   private _token: string;
   private sessionFilePath: string;
   private envCollection: vscode.EnvironmentVariableCollection;
+  private readonly registryFilePath: string;
 
   get token(): string {
     return this._token;
@@ -34,6 +35,11 @@ export class SessionManager implements vscode.Disposable {
     this._token = this.generateToken();
     this.sessionFilePath =
       options?.sessionFilePath ?? path.join(os.homedir(), SESSION_DIR, SESSION_FILE);
+    this.registryFilePath = path.join(
+      path.dirname(this.sessionFilePath),
+      'sessions',
+      `${process.pid}.json`,
+    );
     this.envCollection = context.environmentVariableCollection;
   }
 
@@ -79,14 +85,22 @@ export class SessionManager implements vscode.Disposable {
     await fs.writeFile(this.sessionFilePath, JSON.stringify(info, null, 2), {
       mode: 0o600,
     });
+    // A single session.json is shared by all windows on a host. Hooks launched
+    // by Codex can match their extension-host ancestor to this private registry.
+    await fs.mkdir(path.dirname(this.registryFilePath), { recursive: true, mode: 0o700 });
+    const temporaryPath = `${this.registryFilePath}.tmp`;
+    await fs.writeFile(temporaryPath, JSON.stringify(info, null, 2), { mode: 0o600 });
+    await fs.rename(temporaryPath, this.registryFilePath);
   }
 
   private async removeSessionFile(): Promise<void> {
     try {
-      await fs.unlink(this.sessionFilePath);
+      const info: SessionInfo = JSON.parse(await fs.readFile(this.sessionFilePath, 'utf-8'));
+      if (info.pid === process.pid) await fs.unlink(this.sessionFilePath);
     } catch {
       // File may not exist, that's fine
     }
+    await fs.unlink(this.registryFilePath).catch(() => {});
   }
 
   private async cleanupStaleSession(): Promise<void> {

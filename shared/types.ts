@@ -8,6 +8,8 @@ export interface NotificationPayload {
   display_hint?: DisplayHint;
   icon?: string;
   sound?: string;
+  // Optional Codex conversation destination; omit to focus the receiving window.
+  codex?: { app: 'work' | 'vscode'; thread_id: string; host_id?: string };
 }
 
 export interface SessionInfo {

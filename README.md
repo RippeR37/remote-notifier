@@ -252,6 +252,22 @@ If you have any issues you should:
    sources and see if there are any errors there that may narrow it down
    - Each extension will have its own log source, so be sure to check both
 
+### Clicking macOS notifications
+
+Clicking a system notification brings its originating VS Code window to the foreground,
+including an SSH window when other VS Code windows are open. This uses VS Code's
+window-specific focus command and requires VS Code 1.128 or newer on the local machine.
+Existing notification requests retain their behavior. The optional
+[Codex hook example](examples/codex/README.md) also carries a conversation destination
+and distinguishes VS Code from the Work desktop app.
+
+macOS notifications retain the bundled terminal-notifier identity. Enable notifications
+for that app in System Settings. Both the notification body and Notification Center's
+Show action open the destination. Notifications have no automatic expiry; opening or
+dismissing one consumes that notification. Dismissing it does not change focus.
+The helper stays running while its notification is present and exits when it is
+opened, dismissed, or removed from Notification Center.
+
 ## Configuration
 
 ### Router Settings (workspace host)
@@ -303,7 +319,7 @@ If you have any issues you should:
 
 - Node.js 20+
 - npm 10+
-- VS Code 1.85+
+- VS Code 1.128+ for the main extension (1.85+ for the Router)
 
 ### Setup
 
