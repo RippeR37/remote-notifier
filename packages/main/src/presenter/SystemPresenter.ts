@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import * as path from 'path';
 
 import * as vscode from 'vscode';
@@ -14,6 +15,7 @@ const ICONS: Record<string, string> = {
 };
 
 const BUNDLED_SOUND = path.join(__dirname, 'notification.wav');
+const MACOS_CLICK_TIMEOUT_SECONDS = 60;
 
 export class SystemPresenter implements NotificationPresenter {
   private readonly soundPlayer: SoundPlayer;
@@ -48,10 +50,25 @@ export class SystemPresenter implements NotificationPresenter {
           sound: useNativeSound,
           wait: false,
           appName: 'Remote Notifier',
+          ...(process.platform === 'darwin'
+            ? {
+                // Keep each notification distinct across windows, and keep the helper
+                // alive to report clicks without delaying present(). Do not set sender:
+                // terminal-notifier must retain its own identity to receive click events.
+                group: `remote-notifier-${randomUUID()}`,
+                timeout: MACOS_CLICK_TIMEOUT_SECONDS,
+              }
+            : {}),
         } as notifier.Notification,
-        (err) => {
+        (err, _response, metadata) => {
           if (err) {
             this.log?.appendLine(`[SystemPresenter] System notification error: ${err}`);
+            return;
+          }
+          // Use the per-notification callback. node-notifier's shared click event
+          // only forwards the most recent notification and can lose older clicks.
+          if (process.platform === 'darwin' && metadata?.activationType === 'contentsClicked') {
+            void this.focusOriginatingWindow();
           }
         },
       );
@@ -61,6 +78,17 @@ export class SystemPresenter implements NotificationPresenter {
     }
 
     return undefined;
+  }
+
+  private async focusOriginatingWindow(): Promise<void> {
+    try {
+      // This command runs in the same UI extension host that received the Router's
+      // notification, so it focuses that window rather than the last active window.
+      await vscode.commands.executeCommand('workbench.action.focusWindow');
+      this.log?.appendLine('[SystemPresenter] Notification clicked; focused originating window.');
+    } catch (err) {
+      this.log?.appendLine(`[SystemPresenter] Could not focus originating window: ${err}`);
+    }
   }
 
   private async resolveIconPath(

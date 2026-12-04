@@ -252,6 +252,17 @@ If you have any issues you should:
    sources and see if there are any errors there that may narrow it down
    - Each extension will have its own log source, so be sure to check both
 
+### Clicking macOS notifications
+
+Clicking a system notification brings its originating VS Code window to the foreground,
+including an SSH window when other VS Code windows are open. This uses VS Code's
+window-specific focus command and requires VS Code 1.128 or newer on the local machine.
+The SSH Router and notification payload do not need changes.
+
+macOS notifications retain the bundled terminal-notifier identity. Enable notifications
+for that app in System Settings. Each notification remains available for clicking for
+60 seconds; dismissing it or letting it expire does not change focus.
+
 ## Configuration
 
 ### Router Settings (workspace host)
@@ -303,7 +314,7 @@ If you have any issues you should:
 
 - Node.js 20+
 - npm 10+
-- VS Code 1.85+
+- VS Code 1.128+ for the main extension (1.85+ for the Router)
 
 ### Setup
 

@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as notifier from 'node-notifier';
-import { setMockConfig, clearMockConfig } from 'vscode';
+import { setMockConfig, clearMockConfig, commands } from 'vscode';
 import { SystemPresenter } from '../../src/presenter/SystemPresenter';
 import { SoundPlayer } from '../../src/presenter/SoundPlayer';
 import * as shared from 'remote-notifier-shared';
@@ -15,15 +15,98 @@ vi.mock('remote-notifier-shared', async () => {
 });
 
 describe('SystemPresenter', () => {
+  const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
   let presenter: SystemPresenter;
   let playSpy: any;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(notifier.notify).mockReset();
+    vi.mocked(commands.executeCommand).mockReset().mockResolvedValue(undefined);
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
     clearMockConfig();
     presenter = new SystemPresenter();
     playSpy = vi.spyOn(SoundPlayer.prototype, 'play');
     vi.mocked(shared.fileExists).mockResolvedValue(true);
+  });
+
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', originalPlatform);
+  });
+
+  describe('click to focus the originating window', () => {
+    it('focuses only when a macOS notification body is clicked', async () => {
+      await presenter.present({ message: 'Build done' });
+      expect(commands.executeCommand).not.toHaveBeenCalled();
+
+      const callback = vi.mocked(notifier.notify).mock.calls[0][1]!;
+      callback(null, 'activate', { activationType: 'contentsClicked' });
+      await vi.waitFor(() => {
+        expect(commands.executeCommand).toHaveBeenCalledExactlyOnceWith(
+          'workbench.action.focusWindow',
+        );
+      });
+    });
+
+    it.each(['closed', 'timeout', 'none', 'actionClicked', 'replied'])(
+      'does not steal focus for %s events',
+      async (activationType) => {
+        await presenter.present({ message: 'Build done' });
+        const callback = vi.mocked(notifier.notify).mock.calls[0][1]!;
+        callback(null, activationType, { activationType });
+        expect(commands.executeCommand).not.toHaveBeenCalled();
+      },
+    );
+
+    it('does not focus on helper errors or missing click metadata', async () => {
+      await presenter.present({ message: 'Build done' });
+      const callback = vi.mocked(notifier.notify).mock.calls[0][1]!;
+      callback(new Error('helper failed'), 'activate', { activationType: 'contentsClicked' });
+      callback(null, '');
+      expect(commands.executeCommand).not.toHaveBeenCalled();
+    });
+
+    it('logs a failed focus request without an unhandled rejection', async () => {
+      const log = { appendLine: vi.fn() };
+      presenter = new SystemPresenter(log as any);
+      vi.mocked(commands.executeCommand).mockRejectedValueOnce(new Error('window closed'));
+      await presenter.present({ message: 'Build done' });
+      vi.mocked(notifier.notify).mock.calls[0][1]!(null, 'activate', {
+        activationType: 'contentsClicked',
+      });
+      await vi.waitFor(() => {
+        expect(log.appendLine).toHaveBeenCalledWith(
+          expect.stringContaining('Could not focus originating window: Error: window closed'),
+        );
+      });
+    });
+
+    it('keeps concurrent notifications distinct without impersonating VS Code', async () => {
+      await presenter.present({ message: 'First notification' });
+      await presenter.present({ message: 'Second notification' });
+      const [first, second] = vi.mocked(notifier.notify).mock.calls.map(([options]) => options);
+      expect(first).toMatchObject({
+        timeout: 60,
+        group: expect.stringMatching(/^remote-notifier-/),
+      });
+      expect(second).toMatchObject({
+        timeout: 60,
+        group: expect.stringMatching(/^remote-notifier-/),
+      });
+      expect((first as any).group).not.toBe((second as any).group);
+      expect(first).not.toHaveProperty('sender');
+      expect(first).not.toHaveProperty('activate');
+    });
+
+    it.each(['linux', 'win32'])('preserves notification behavior on %s', async (platform) => {
+      Object.defineProperty(process, 'platform', { value: platform });
+      await presenter.present({ message: 'Build done' });
+      const [options, callback] = vi.mocked(notifier.notify).mock.calls[0];
+      expect(options).not.toHaveProperty('group');
+      expect(options).not.toHaveProperty('timeout');
+      callback!(null, 'activate', { activationType: 'contentsClicked' });
+      expect(commands.executeCommand).not.toHaveBeenCalled();
+    });
   });
 
   it('calls notifier.notify with sound: true by default on non-linux', async () => {
